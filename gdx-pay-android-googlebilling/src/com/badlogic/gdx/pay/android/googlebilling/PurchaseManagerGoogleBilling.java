@@ -384,6 +384,43 @@ public class PurchaseManagerGoogleBilling implements PurchaseManager, PurchasesU
         return installationComplete;
     }
 
+    /**
+     * Lets Google Play show its transactional in-app messages, such as "your payment was declined, update your
+     * payment method" for a subscription in grace period or account hold. Google Play shows nothing when there is
+     * nothing to report.
+     * <p>
+     * Call it on a screen the account holder sees (not one a child or a game shows on start), for instance once per
+     * app session. When the listener gets {@link InAppMessageResult.InAppMessageResponseCode#SUBSCRIPTION_STATUS_UPDATED},
+     * the user fixed the payment: call {@link #purchaseRestore()} to fetch the subscription again.
+     * <p>
+     * The listener runs on the Android main thread: use {@code Gdx.app.postRunnable()} for libGDX code. It is not
+     * called when Google Play could not show messages (not connected, not supported, no visible window): that is
+     * only logged. A caller that wants to try again later can treat "listener not called" as "not shown".
+     * <p>
+     * <a href="https://developer.android.com/google/play/billing/subscriptions#in-app-messaging">Reference docs</a>
+     *
+     * @return true when the messages were requested; false when Play Billing is not connected (nothing is requested)
+     */
+    public boolean showInAppMessages(@Nonnull InAppMessageResponseListener listener) {
+        final BillingClient billingClient = mBillingClient;
+        if (billingClient == null || !billingClient.isReady()) {
+            Gdx.app.debug(TAG, "showInAppMessages(): not connected to Play Billing");
+            return false;
+        }
+
+        final InAppMessageParams params = InAppMessageParams.newBuilder()
+                .addInAppMessageCategoryToShow(InAppMessageParams.InAppMessageCategoryId.TRANSACTIONAL)
+                .build();
+        handler.post(() -> {
+            BillingResult result = billingClient.showInAppMessages(activity, params, listener);
+            if (result.getResponseCode() != BillingClient.BillingResponseCode.OK) {
+                Gdx.app.error(TAG, "showInAppMessages() failed with responseCode " + result.getResponseCode()
+                        + ": " + result.getDebugMessage());
+            }
+        });
+        return true;
+    }
+
     @Override
     public void dispose() {
         if (observer != null) {
